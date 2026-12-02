@@ -7,6 +7,8 @@ import FormInput from '../components/FormInput';
 import ProgressBar from '../components/ProgressBar';
 import PageMeta from '../components/PageMeta';
 
+const API_URL = import.meta.env.VITE_API_URL;
+
 const Donate = () => {
   const [formData, setFormData] = useState({
     name: '',
@@ -21,51 +23,97 @@ const Donate = () => {
   const DONATION_GOAL = 100000; // Rs. 1 lakh goal
 
   // Fetch stats
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/dashboard-stats`);
-        if (res.data.success) {
-          setStats(res.data.data);
-        }
-      } catch (error) {
-        console.error('Error fetching stats:', error);
-      } finally {
-        setStatsLoading(false);
+  const fetchStats = async () => {
+    try {
+      const res = await axios.get(`${API_URL}/api/dashboard-stats`);
+      if (res.data.success) {
+        setStats(res.data.data);
       }
-    };
+    } catch (error) {
+      console.error('Error fetching stats:', error);
+    }
+  };
 
-    fetchStats();
+  useEffect(() => {
+    fetchStats().finally(() => setStatsLoading(false));
   }, []);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
+  // Client-side validation before hitting the network
+  const validate = () => {
+    const { name, email, amount } = formData;
+
+    if (!name.trim()) {
+      return 'Please enter your full name.';
+    }
+
+    const emailRegex = /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/;
+    if (!email.trim() || !emailRegex.test(email.trim())) {
+      return 'Please enter a valid email address.';
+    }
+
+    const parsedAmount = Number(amount);
+    if (!amount || isNaN(parsedAmount) || parsedAmount < 1) {
+      return 'Please enter a donation amount of at least ₹1.';
+    }
+
+    return null; // no errors
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setMessage('');
 
+    // Run client-side validation first
+    const validationError = validate();
+    if (validationError) {
+      setMessageType('error');
+      setMessage(validationError);
+      return;
+    }
+
+    setLoading(true);
+
     try {
-      const res = await axios.post(`${import.meta.env.VITE_API_URL}/api/donation`, {
-        ...formData,
+      const res = await axios.post(`${API_URL}/api/donation`, {
+        name: formData.name.trim(),
+        email: formData.email.trim(),
         amount: Number(formData.amount)
+      });
+
+      console.log('Donation response:', {
+        status: res.status,
+        body: res.data
       });
 
       if (res.data.success) {
         setMessageType('success');
-        setMessage('Thank you for your generous donation!');
+        setMessage('Thank you for your generous donation! Your contribution makes a real difference.');
         setFormData({ name: '', email: '', amount: '' });
-        // Refetch stats to update progress
-        const updatedRes = await axios.get('http://localhost:5000/api/dashboard-stats');
-        if (updatedRes.data.success) {
-          setStats(updatedRes.data.data);
-        }
+        // Refetch stats to update the progress bar
+        fetchStats();
       }
     } catch (error) {
+      console.log('Donation request failed:', {
+        status: error.response?.status,
+        body: error.response?.data,
+        isNetworkError: !error.response,
+        requestUrl: error.config?.url
+      });
       setMessageType('error');
-      setMessage(error.response?.data?.message || 'Something went wrong. Please try again.');
+
+      if (!error.response) {
+        // Network error — server is unreachable
+        setMessage('Unable to reach the server. Please check your connection and try again.');
+      } else {
+        // Server responded with an error status — use the backend message
+        setMessage(
+          error.response.data?.message || 'Something went wrong. Please try again.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -98,12 +146,19 @@ const Donate = () => {
           >
             <Card className="p-8">
               {message && (
-                <div className={`mb-6 p-4 rounded-2xl font-inter ${messageType === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                <div
+                  role="alert"
+                  className={`mb-6 p-4 rounded-2xl font-inter ${
+                    messageType === 'success'
+                      ? 'bg-green-100 text-green-800'
+                      : 'bg-red-100 text-red-800'
+                  }`}
+                >
                   {message}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit}>
+              <form onSubmit={handleSubmit} noValidate>
                 <FormInput
                   label="Full Name"
                   name="name"
@@ -134,14 +189,18 @@ const Donate = () => {
 
                 {/* Quick Amount Buttons */}
                 <div className="flex flex-wrap gap-3 mb-6">
-                  {[500, 1000, 2000, 5000].map(amount => (
+                  {[500, 1000, 2000, 5000].map(amt => (
                     <button
-                      key={amount}
+                      key={amt}
                       type="button"
-                      onClick={() => setFormData({ ...formData, amount: String(amount) })}
-                      className={`px-6 py-2 rounded-2xl font-inter font-semibold transition-all ${formData.amount === String(amount) ? 'bg-brand-marigold text-brand-charcoal' : 'bg-gray-100 text-brand-charcoal hover:bg-brand-turmeric'}`}
+                      onClick={() => setFormData({ ...formData, amount: String(amt) })}
+                      className={`px-6 py-2 rounded-2xl font-inter font-semibold transition-all ${
+                        formData.amount === String(amt)
+                          ? 'bg-brand-marigold text-brand-charcoal'
+                          : 'bg-gray-100 text-brand-charcoal hover:bg-brand-turmeric'
+                      }`}
                     >
-                      ₹{amount}
+                      ₹{amt}
                     </button>
                   ))}
                 </div>
